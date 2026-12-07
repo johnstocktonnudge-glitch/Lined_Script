@@ -178,7 +178,13 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 /* sticky take bar */
 .top { position: relative; background: var(--bg); padding: 4px 0 10px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .scenebtn { width: 100%; min-width: 0; min-height: 48px; display: flex; align-items: center; gap: 10px; text-align: left; padding: 0 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
-.scenebtn .sn { background: var(--ink); color: var(--bg); font-weight: 700; padding: 2px 8px; border-radius: 3px; letter-spacing: .08em; font-size: 16px; flex: none; }
+.scenebtn .sn { background: #d01818; color: #fff; font-weight: 800; padding: 2px 9px; border-radius: 3px; letter-spacing: .06em; font-size: 19px; flex: none; }
+/* speech numbers (blue) and scene numbers (red), the same as in ScriptWriter */
+.dn { color: #1a56c4; font-weight: 800; letter-spacing: 0; margin-right: .55em; }
+.hc .dn, :root[data-theme="dark"] .dn { color: #7fb0ff; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .dn { color: #7fb0ff; } }
+.hc .scno, :root[data-theme="dark"] .scno, .hc .card .tn { color: #ff5a5a; }
+.scno { color: #d01818; font-weight: 800; }
 .scenebtn .st { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
 .takebar { min-width: 0; display: flex; gap: 8px; align-items: stretch; }
 .takebar .navb { width: 46px; flex: none; min-height: 60px; font-size: 30px; line-height: 1; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
@@ -240,7 +246,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .seg button.on { background: var(--ink); color: var(--bg); }
 .card { display: block; width: 100%; text-align: left; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; margin-bottom: 8px; }
 .card .th { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-.card .tn { font-size: 24px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.card .tn { color: #d01818; font-size: 26px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
 .card .tm { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
 .pill { font-size: 15px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; padding: 1px 7px; border-radius: 3px; }
 .pill.circle { background: var(--accent); color: var(--accent-ink); }
@@ -330,7 +336,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
   var TAKE_CHIPS = ['Good performance', 'Plane overhead', 'Boom in shot', 'Focus soft', 'Light changed', 'Continuity issue', 'Camera issue', 'Sound issue'];
 
   /* ---------- per-phone convenience: last scene, last take, filters ---------- */
-  var APP_VER = 61;
+  var APP_VER = 62;
   var HC = true;
   try { HC = localStorage.getItem('linedscript.hc') !== '0'; } catch (e) {}
   function applyHC() { document.documentElement.classList.toggle('hc', HC); }
@@ -468,6 +474,12 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
     while (i < rows.length) {
       var t = rows[i].trim();
       if (!t) { i++; continue; }
+      // numbers printed in the margins (ScriptWriter, Final Draft): "12 INT. ... 12" and "14 ETHEL"
+      var dup = t.match(/^(\d+[A-Z]?)\.?\s+(.+?)\s+\1\.?$/);
+      if (dup && SLUG.test(dup[2])) t = dup[1] + ' ' + dup[2];
+      var nc = t.match(/^\d+[A-Z]?\s+(.+)$/), nx0 = rows[i + 1] !== undefined ? rows[i + 1].trim() : '';
+      if (nc && !SLUG.test(t) && CUE.test(nc[1]) && nc[1] === nc[1].toUpperCase() && /[A-Z]/.test(nc[1]) && nx0) t = nc[1];
+      rows[i] = t;
       var sm = t.match(SLUG);
       if (sm) { out.push({ type: 'slug', num: sm[1] || '', text: clean(sm[2]) }); i++; continue; }
       if (TRANS.test(t) && t === t.toUpperCase()) { i++; continue; }
@@ -540,6 +552,18 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
   }
   function fmtTime(iso) { try { return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } }
   function sceneLabel(sc) { return (sc.number ? 'SC ' + sc.number : 'SC'); }
+  /* Speech numbers: every speech is numbered 1, 2, 3 ... through the whole script, in scene order (as in ScriptWriter). */
+  var dnCache = { key: '', map: null };
+  function dlgNos(force) {
+    var list = sceneList(), key = list.map(function (s) { return s.id + ':' + s.lines.length; }).join(',');
+    if (!force && dnCache.key === key && dnCache.map) return dnCache.map;
+    var map = new Map(), n = 0;
+    list.forEach(function (s) { s.lines.forEach(function (l) { if (l.type === 'dialogue') map.set(l, ++n); }); });
+    dnCache = { key: key, map: map }; return map;
+  }
+  function dlgNo(l) { if (!l || l.type !== 'dialogue') return ''; var n = dlgNos().get(l); if (n === undefined) n = dlgNos(true).get(l); return n || ''; }
+  function dnHtml(l) { var n = dlgNo(l); return n ? '<b class="dn">' + n + '</b>' : ''; }
+  function cueH(l) { return '<span class="cue">' + dnHtml(l) + esc(l.who) + '</span>'; }
   function takeName(t) { return 'Setup ' + t.setup + ' · Take ' + t.take + (t.clip ? ' · ' + t.clip : ''); }
   function cueOf(l) { return l.type === 'dialogue' ? l.who : ''; }
 
@@ -614,12 +638,12 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
     save('takes', t);
   }
   function rowHtml(l, t) {
-    if (!inFocus(t, l.id)) return '<div class="row off ' + (l.type === 'dialogue' ? 'dlg' : 'act') + '" data-id="' + esc(l.id) + '"><span class="mark"></span><button type="button" class="lbody" data-act="open" aria-label="Add line ' + esc(l.id) + ' to this take">' + (l.type === 'dialogue' ? '<span class="cue">' + esc(l.who) + '</span>' : '') + '<span class="txt">' + esc(l.text) + '</span></button>' + (l.type === 'dialogue' ? '<span></span>' : '') + '</div>';
+    if (!inFocus(t, l.id)) return '<div class="row off ' + (l.type === 'dialogue' ? 'dlg' : 'act') + '" data-id="' + esc(l.id) + '"><span class="mark"></span><button type="button" class="lbody" data-act="open" aria-label="Add line ' + esc(l.id) + ' to this take">' + (l.type === 'dialogue' ? cueH(l) : '') + '<span class="txt">' + esc(l.text) + '</span></button>' + (l.type === 'dialogue' ? '<span></span>' : '') + '</div>';
     var st = (t.marks || {})[l.id] || '', note = (t.notes || {})[l.id] || '';
     return '<div class="row ' + (l.type === 'dialogue' ? 'dlg' : 'act') + ' st-' + (st || (l.type === 'dialogue' ? 'todo' : 'none')) + '" data-id="' + esc(l.id) + '">' +
       '<button type="button" class="mark" data-act="cycle" aria-label="Line ' + esc(l.id) + ': ' + (st ? WORD[st] : (l.type === 'dialogue' ? 'still to say' : 'not logged')) + '. Tap to change.">' + ICON[st] + '</button>' +
       '<button type="button" class="lbody" data-act="open" aria-label="Open line ' + esc(l.id) + ' for notes">' +
-      (l.type === 'dialogue' ? '<span class="cue">' + esc(l.who) + '</span>' : '') +
+      (l.type === 'dialogue' ? cueH(l) : '') +
       '<span class="txt">' + esc(l.text) + '</span>' + (note ? '<span class="nt">' + esc(note) + '</span>' : '') + '</button>' + (l.type === 'dialogue' ? starBtn(l, t) : '') + '</div>';
   }
   /* Whole-scene coverage: every take in the scene counts, except misfires. */
@@ -711,7 +735,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
       else {
         var c = cv.per[l.id], st = c.ok ? 'ok' : c.chg ? 'chg' : c.drop ? 'drop' : 'todo';
         var bd = (c.ok ? '<span class="b-ok">SAID ' + c.ok + '</span>' : '') + (c.chg ? '<span class="b-chg">CHANGED ' + c.chg + '</span>' : '') + (c.drop ? '<span class="b-drop">NOT SAID ' + c.drop + '</span>' : '') + (c.star ? '<span class="b-star">★ ' + c.star + '</span>' : '') || '<span class="b-drop">NOT SAID YET</span>';
-        row = '<div class="row trk st-' + st + '"><span class="mark">' + ICON[st === 'todo' ? '' : st] + '</span><span class="lbody"><span class="cue">' + esc(l.who) + '</span><span class="txt">' + esc(l.text) + '</span><span class="bd">' + bd + '</span>' + flag + '</span></div>';
+        row = '<div class="row trk st-' + st + '"><span class="mark">' + ICON[st === 'todo' ? '' : st] + '</span><span class="lbody">' + cueH(l) + '<span class="txt">' + esc(l.text) + '</span><span class="bd">' + bd + '</span>' + flag + '</span></div>';
       }
       var nl = setups.length + (anyCov ? 1 : 0);
       return nl ? '<div class="trl" style="--g:' + (nl * 14 + 12) + 'px"><div class="gut">' + gut + '</div>' + row + '</div>' : row;
@@ -729,7 +753,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
       '<button type="button" class="navb" data-act="nexttake" aria-label="Next take"' + (ix >= 0 && ix < ts.length - 1 ? '' : ' disabled') + '>›</button>' +
       '</div><div class="setrow"><button type="button" class="btn primary" data-act="newsetup">New setup</button><button type="button" class="btn primary" data-act="saveplan">Save setup</button><button type="button" class="btn primary" data-act="newtake">New take</button></div>' + (t ? '<div class="setrow2"><button type="button" class="btn" data-act="misfire">Misfire · next take</button><button type="button" class="btn keeper' + (t.result === 'circle' ? ' on' : '') + '" data-act="keeper">' + (t.result === 'circle' ? 'Keeper ✓' : 'Keeper') + '</button></div>' : '') + '</div>';
     var ex = sc.example ? '<p class="notice">Example scene. Load your own script on the Script tab, then delete this one.</p>' : '';
-    if (!t) return head + ex + '<div class="empty"><h2>Scene ' + esc(sc.number || '') + '</h2><p>Press New take when the camera rolls, then tap each line as it is said.</p></div>';
+    if (!t) return head + ex + '<div class="empty"><h2>Scene <span class="scno">' + esc(sc.number || '') + '</span></h2><p>Press New take when the camera rolls, then tap each line as it is said.</p></div>';
     return head + ex + '<div class="sum" id="sum">' + sumHtml(sc, t) + '</div><div id="lines">' + vis(sc).map(function (l) { return rowHtml(l, t); }).join('') + '</div>' + adlibsHtml(t);
   }
 
@@ -759,7 +783,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
       var setups = {}; ts.forEach(function (t) { setups[t.setup] = 1; });
       var multi = Object.keys(setups).length > 1;
       body = vis(sc).map(function (l) {
-        return '<div class="lrow">' + (l.type === 'dialogue' ? '<span class="cue">' + esc(l.who) + '</span>' : '') + '<span class="txt">' + esc(l.text) + '</span><div class="chips">' +
+        return '<div class="lrow">' + (l.type === 'dialogue' ? cueH(l) : '') + '<span class="txt">' + esc(l.text) + '</span><div class="chips">' +
           ts.map(function (t) {
             var st = (t.marks || {})[l.id] || '';
             return '<button type="button" class="chip st-' + (st || 'none') + ((t.stars || {})[l.id] ? ' star' : '') + '" data-act="gotake" data-id="' + esc(t.id) + '" data-line="' + esc(l.id) + '" aria-label="' + esc(takeName(t)) + ': ' + WORD[st] + '">' +
@@ -918,7 +942,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
     openSheet('<div class="shead"><h3>' + (kind === 'save' ? (plan ? 'Edit saved setup' : 'Save a setup') : plan ? 'Edit setup' : 'New setup') + '</h3><button type="button" class="btn primary small" id="fmode">Single line selection</button></div><div><label for="sname">What is the setup?</label><input type="text" id="sname" autocomplete="off" maxlength="80" placeholder="e.g. Marlene walks"><div class="qchips" id="sq"></div></div>' +
       '<div><label>Focus: lines this setup is after</label><div class="qchips" id="fwho">' + who.map(function (w, i) { return '<button type="button" data-w="' + i + '">' + esc(w) + '</button>'; }).join('') + '<button type="button" id="fall">All</button><button type="button" id="fnone">Clear</button></div>' +
       '<p class="notice" id="fcnt"></p><div class="fpick" id="fpick">' + sc.lines.map(function (l, i) {
-        var btn = '<button type="button" class="fp ' + (l.type === 'dialogue' ? 'dlg' : 'act') + '" data-i="' + i + '">' + (l.type === 'dialogue' ? '<b>' + esc(l.who) + '</b> ' : '<i>Action</i> ') + esc(l.text) + '</button>';
+        var btn = '<button type="button" class="fp ' + (l.type === 'dialogue' ? 'dlg' : 'act') + '" data-i="' + i + '">' + (l.type === 'dialogue' ? '<b>' + dnHtml(l) + esc(l.who) + '</b> ' : '<i>Action</i> ') + esc(l.text) + '</button>';
         if (!prior.length) return btn;
         var gut = prior.map(function (u) {
           if (u.first < 0 || i < u.first || i > u.last) return '<span class="gc"></span>';
@@ -1068,7 +1092,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
   }
   function previewSheet(plan) {
     var sc = curScene(); if (!sc || !plan) return;
-    openSheet('<h3>' + esc(plan.name) + '</h3><p class="notice">Focus: ' + plan.focus.length + ' line' + (plan.focus.length === 1 ? '' : 's') + '. Everything else is greyed out.</p><div class="fpick">' + sc.lines.filter(function (l) { return plan.focus.indexOf(l.id) >= 0; }).map(function (l) { return '<div class="fp ' + (l.type === 'dialogue' ? 'dlg' : 'act') + ' on">' + (l.type === 'dialogue' ? '<b>' + esc(l.who) + '</b> ' : '<i>Action</i> ') + esc(l.text) + '</div>'; }).join('') + '</div>' +
+    openSheet('<h3>' + esc(plan.name) + '</h3><p class="notice">Focus: ' + plan.focus.length + ' line' + (plan.focus.length === 1 ? '' : 's') + '. Everything else is greyed out.</p><div class="fpick">' + sc.lines.filter(function (l) { return plan.focus.indexOf(l.id) >= 0; }).map(function (l) { return '<div class="fp ' + (l.type === 'dialogue' ? 'dlg' : 'act') + ' on">' + (l.type === 'dialogue' ? '<b>' + dnHtml(l) + esc(l.who) + '</b> ' : '<i>Action</i> ') + esc(l.text) + '</div>'; }).join('') + '</div>' +
       '<div class="two"><button type="button" class="btn primary" id="pstart">Start setup</button><button type="button" class="btn" id="pedit">Edit setup</button></div>' + (planStarted(plan) ? '<button type="button" class="btn" id="preset">Reset to not started</button>' : '') + '<button type="button" class="btn" data-act="closesheet">Back</button>',
       function (p) {
         $('#pstart', p).addEventListener('click', function () { closeSheet(); newSetup(plan.name, plan.focus, plan.id); });
@@ -1344,14 +1368,14 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
     var l = sc.lines.filter(function (x) { return x.id === id; })[0]; if (!l) return;
     if (S.locked) {
       var stt = (t.marks || {})[id] || '', nn = (t.notes || {})[id] || '';
-      openSheet('<div>' + (l.type === 'dialogue' ? '<span class="cue">' + esc(l.who) + '</span>' : '') + '<p class="ltxt">' + esc(l.text) + '</p></div>' +
+      openSheet('<div>' + (l.type === 'dialogue' ? cueH(l) : '') + '<p class="ltxt">' + esc(l.text) + '</p></div>' +
         '<p class="notice"><b>' + esc(stt ? WORD[stt] : (l.type === 'dialogue' ? 'Still to say' : 'Not logged')) + '</b>' + ((t.stars || {})[id] ? ' · ★ Best delivery' : '') + '</p>' +
         (nn ? '<p class="ltxt">' + esc(nn) + '</p>' : '<p class="notice">No note.</p>') +
         '<p class="notice">Locked. Unlock the script to make changes.</p><button type="button" class="btn primary" data-act="closesheet">Done</button>');
       return;
     }
     function btn(st, label) { return '<button type="button" data-set="' + st + '" class="' + (((t.marks || {})[id] || '') === st ? 'on' : '') + '">' + ICON[st] + label + '</button>'; }
-    openSheet('<div>' + (l.type === 'dialogue' ? '<span class="cue">' + esc(l.who) + '</span>' : '') + '<p class="ltxt">' + esc(l.text) + '</p></div>' +
+    openSheet('<div>' + (l.type === 'dialogue' ? cueH(l) : '') + '<p class="ltxt">' + esc(l.text) + '</p></div>' +
       '<div class="big3">' + btn('ok', 'Said') + btn('chg', 'Changed') + btn('drop', 'Not said') + '</div>' +
       (l.type === 'dialogue' ? '<button type="button" class="btn" id="starbtn" aria-pressed="false"></button>' : '') +
       '<div><label for="lnote">Note for ' + esc(takeName(t)) + '</label><textarea id="lnote" placeholder="What was said, or what went wrong"></textarea>' + chipsHtml(LINE_CHIPS) + '</div>' +
@@ -1520,7 +1544,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
         var s = '', prev = null;
         r.parts.forEach(function (pt) { if (prev && pt.x - (prev.x + prev.w) > 1.5 && !/\s$/.test(prev.s) && !/^\s/.test(pt.s)) s += ' '; s += pt.s; prev = pt; });
         s = clean(s);
-        if (!s || /^\d+\.?$/.test(s) || /^\(?CONTINUED:?\)?$/i.test(s)) return;
+        if (!s || /^\d+\.?$/.test(s) || /^\(?CONTINUED:?\)?$/i.test(s) || /^\(MORE\)$/i.test(s)) return;
+        if (/^Page\s*\d+\.?$/i.test(s) || (/ · /.test(s) && /\bPage\s*\d+$/i.test(s))) return;   // page header (e.g. a ScriptWriter PDF)
         if (prevY !== null && prevY - r.y > base * 1.5) out.push('');
         out.push(s); prevY = r.y;
       });
@@ -1617,12 +1642,12 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
   function csvCell(v) { v = String(v == null ? '' : v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
   function csvFor(scenes) {
     var tcs = takeTcs();
-    var rows = [['scene_number', 'scene', 'setup', 'take', 'clip', 'description', 'shot', 'support', 'start_tc', 'next_take_tc', 'result', 'keeper_name', 'take_time', 'session', 'take_note', 'line_no', 'type', 'character', 'line_text', 'status', 'best', 'line_note']];
+    var rows = [['scene_number', 'scene', 'setup', 'take', 'clip', 'description', 'shot', 'support', 'start_tc', 'next_take_tc', 'result', 'keeper_name', 'take_time', 'session', 'take_note', 'line_no', 'type', 'character', 'line_text', 'status', 'best', 'line_note', 'speech_no']];
     scenes.forEach(function (sc) {
       takesOf(sc.id).forEach(function (t) {
         sc.lines.forEach(function (l, i) {
           var m = (t.marks || {})[l.id] || '';
-          rows.push([sc.number, sc.name, t.setup, t.take, t.clip || '', t.desc || '', t.shot || '', t.rig || '', (tcs[t.id] || {}).start || '', (tcs[t.id] || {}).next || '', t.result || '', t.result === 'circle' ? t.kname || '' : '', t.createdAt || '', sessAt(Date.parse(t.createdAt)), t.note || '', i + 1, l.type, l.who || '', l.text, statusWord(m), (t.stars || {})[l.id] ? 'BEST' : '', (t.notes || {})[l.id] || '']);
+          rows.push([sc.number, sc.name, t.setup, t.take, t.clip || '', t.desc || '', t.shot || '', t.rig || '', (tcs[t.id] || {}).start || '', (tcs[t.id] || {}).next || '', t.result || '', t.result === 'circle' ? t.kname || '' : '', t.createdAt || '', sessAt(Date.parse(t.createdAt)), t.note || '', i + 1, l.type, l.who || '', l.text, statusWord(m), (t.stars || {})[l.id] ? 'BEST' : '', (t.notes || {})[l.id] || '', dlgNo(l)]);
         });
       });
     });
